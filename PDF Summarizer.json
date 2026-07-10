@@ -1,0 +1,294 @@
+{
+  "name": "PDF Summarizer",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "PDF Summarizer",
+        "formDescription": "Upload a PDF to get a summary, key points, and action items.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "PDF Document",
+              "fieldType": "file",
+              "multipleFiles": false,
+              "acceptFileTypes": ".pdf",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Send to Telegram?",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Yes"
+                  },
+                  {
+                    "option": "No"
+                  }
+                ]
+              },
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "7d69d40f-d39d-45d3-b86d-4a034c81ff35",
+      "name": "Upload PDF Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        -1632,
+        -144
+      ],
+      "webhookId": "9d63d111-7a38-4d4c-ac4a-2572625af9ea"
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "={{ Object.keys($binary)[0] }}",
+        "options": {}
+      },
+      "id": "a7cda243-4914-4f19-bb9c-9652f1e826a7",
+      "name": "Extract PDF Text",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        -1376,
+        -144
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { model: \"gpt-4o-mini\", response_format: { type: \"json_object\" }, messages: [ { role: \"system\", content: \"You read documents and produce a concise, skimmable summary. Respond ONLY with valid JSON in exactly this shape: {\\\"summary\\\": string, \\\"keyPoints\\\": string[], \\\"actionItems\\\": string[]}. No markdown, no commentary, JSON only.\" }, { role: \"user\", content: \"Document text:\\n\\n\" + $json.text } ] } }}",
+        "options": {}
+      },
+      "id": "c3b8a154-6c51-400e-b10d-c7810c4f707e",
+      "name": "Summarize with AI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -1120,
+        -144
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json.choices[0].message.content;\nlet parsed;\ntry {\n  parsed = JSON.parse(raw);\n} catch (e) {\n  parsed = { summary: raw, keyPoints: [], actionItems: [] };\n}\nreturn [{ json: parsed }];"
+      },
+      "id": "92a87615-7dfe-4a83-be34-012ef5d10af7",
+      "name": "Parse AI Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -848,
+        -144
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst date = new Date().toISOString().split('T')[0];\nconst keyPoints = (data.keyPoints || []).map(p => `- ${p}`).join('\\n');\nconst actionItems = (data.actionItems || []).map(a => `- [ ] ${a}`).join('\\n');\n\nconst markdown = `# Document Summary\\n\\n*Generated: ${date}*\\n\\n## Summary\\n\\n${data.summary}\\n\\n## Key Points\\n\\n${keyPoints}\\n\\n## Action Items\\n\\n${actionItems}\\n`;\n\nreturn [{ json: { markdown, fileName: `summary-${date}-${Date.now()}.md`, summary: data.summary } }];"
+      },
+      "id": "38aef42b-6dd2-4dc3-ac65-42a73bba27a3",
+      "name": "Build Markdown",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -592,
+        -144
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "markdown",
+        "options": {
+          "fileName": "={{ $json.fileName }}"
+        }
+      },
+      "id": "8e2502df-92bb-4ece-bc5f-4bfe09376b67",
+      "name": "Convert to File",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        -336,
+        -144
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "=/data/summaries/{{ $('Build Markdown').item.json.fileName }}",
+        "options": {}
+      },
+      "id": "915a2c0d-2679-4b5b-b131-bb8d93aa5f4f",
+      "name": "Save Markdown Locally",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -144
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Upload PDF Form').item.json['Send to Telegram?'] }}",
+              "rightValue": "Yes",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "80e6aeb8-aa07-4046-a641-36ae7ca28b0c",
+      "name": "Send to Telegram?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        192,
+        -144
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendDocument",
+        "chatId": "REPLACE_WITH_YOUR_CHAT_ID",
+        "binaryData": true,
+        "additionalFields": {
+          "caption": "={{ $('Build Markdown').item.json.summary }}"
+        }
+      },
+      "id": "e8a10413-3a02-4db1-a531-7401b7f97f91",
+      "name": "Send to Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        -240
+      ],
+      "webhookId": "eccf4aed-a26a-4cf3-a6fb-b6b8557c23eb"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Upload PDF Form": {
+      "main": [
+        [
+          {
+            "node": "Extract PDF Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract PDF Text": {
+      "main": [
+        [
+          {
+            "node": "Summarize with AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize with AI": {
+      "main": [
+        [
+          {
+            "node": "Parse AI Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI Response": {
+      "main": [
+        [
+          {
+            "node": "Build Markdown",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Markdown": {
+      "main": [
+        [
+          {
+            "node": "Convert to File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert to File": {
+      "main": [
+        [
+          {
+            "node": "Save Markdown Locally",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Markdown Locally": {
+      "main": [
+        [
+          {
+            "node": "Send to Telegram?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to Telegram?": {
+      "main": [
+        [
+          {
+            "node": "Send to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "18d9d829-d8f8-4988-a627-9e6a806ec6a4",
+  "meta": {
+    "instanceId": "8b7c6df57e9e566ddf4027ca88009081b20fe0a82254d303d630dd751c871f1d"
+  },
+  "nodeGroups": [],
+  "id": "QiKQJBOpOnpPWwIh",
+  "tags": []
+}
